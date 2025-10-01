@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  # 主应用服务（前端+后端）
+  moldingflow-app:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    container_name: moldingflow-app
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - MODEL_PATH=/app/ai_model/saved_models
+    volumes:
+      - ai-models:/app/ai_model/saved_models
+      - app-logs:/app/logs
+    networks:
+      - moldingflow-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # AI模型训练服务（可选，独立运行）
+  moldingflow-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile.ai-train
+      target: ai-model
+    container_name: moldingflow-ai
+    environment:
+      - PYTHONPATH=/app/ai_model
+      - MODEL_SAVE_PATH=/app/ai_model/saved_models
+    volumes:
+      - ai-models:/app/ai_model/saved_models
+      - training-data:/app/data
+    networks:
+      - moldingflow-network
+    restart: on-failure
+    profiles:
+      - training
+    command: ["python", "train_model.py"]
+
+  # 开发环境服务（热重载）
+  moldingflow-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: moldingflow-dev
+    ports:
+      - "5173:5173"  # 前端开发服务器
+      - "3001:3001"  # 后端API服务器
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/ai_model/__pycache__
+    environment:
+      - NODE_ENV=development
+      - CHOKIDAR_USEPOLLING=true
+    networks:
+      - moldingflow-network
+    profiles:
+      - development
+    command: ["npm", "run", "dev"]
+
+# 数据卷定义
+volumes:
+  ai-models:
+    driver: local
+  app-logs:
+    driver: local
+  training-data:
+    driver: local
+
+# 网络定义
+networks:
+  moldingflow-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
